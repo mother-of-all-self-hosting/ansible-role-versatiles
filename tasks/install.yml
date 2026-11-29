@@ -91,5 +91,7 @@
         or versatiles_built_tile_data_download_result.changed | default(false)
         or versatiles_container_image_pull_result_ansible_module.changed | default(false)
         or versatiles_container_image_pull_result_command.changed | default(false)
+        or versatiles_network_creation_result_ansible_module.changed | default(false)
+        or versatiles_network_creation_result_command.changed | default(false)
         or versatiles_systemd_service_result.changed | default(false)
       }}
