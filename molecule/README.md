@@ -43,7 +43,7 @@ pip3 install -r ./molecule/requirements.txt
 
 ## Scenarios
 
-Currently there is one testing scenario available.
+Currently these testing scenarios are available:
 
 ### `default`
 
@@ -61,6 +61,10 @@ Besides the systemd service being active, it asserts that:
 The last point is why a Renovate version bump is allowed to merge itself: a bump to a version whose front-end image is missing or broken cannot pass this scenario.
 
 A VersaTiles instance with no tile source at all still answers `/` with 200 and serves the whole front-end, so none of the tile assertions may be reduced to a status-code check.
+
+### `default-stale-container`
+
+Tests that VersaTiles is still considered to need a restart when its configuration changed, but the service was not restarted afterwards (e.g. because a previous run failed midway).
 
 ## Running
 

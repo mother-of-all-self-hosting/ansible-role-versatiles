@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: 2026 Slavi Pantaleev
+# SPDX-FileCopyrightText: 2026 Suguru Hirahara
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Run the default scenario's VersaTiles verification before making changes
+  ansible.builtin.import_playbook: ../default/verify.yml
+
+# A container's configuration (environment variables, labels, etc.) is frozen at creation time.
+#
+# This scenario emulates a run which changed VersaTiles's configuration,
+# but did not get to restart the service (e.g. because it failed midway).
+#
+# It then verifies that:
+# - subsequent runs still consider a restart necessary, even though the configuration files no longer change
+# - running in check mode works and does not restart anything
+# - once the service manager restarts the service, the container is no longer considered stale
+- name: Verify VersaTiles recovers from a stale container
+  hosts: all
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Retrieve the original VersaTiles container ID
+      ansible.builtin.command:
+        cmd: docker inspect --type=container --format={{ '{{' }}.Id{{ '}}' }} versatiles
+      register: versatiles_original_container_id
+      changed_when: false
+
+    - name: Change the VersaTiles configuration
+      ansible.builtin.set_fact:
+        versatiles_environment_variables_tz: Europe/Sofia
+
+    - name: Apply the changed configuration without restarting VersaTiles
+      ansible.builtin.include_role:
+        name: "{{ role_name }}"
+        public: true
+      loop:
+        - com.devture.ansible.role.playbook_help
+        - com.devture.ansible.role.systemd_docker_base
+      loop_control:
+        loop_var: role_name
+
+    - name: Install VersaTiles with the changed configuration
+      ansible.builtin.include_role:
+        name: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') | basename }}"
+        tasks_from: install
+        public: true
+
+    - name: Assert that a VersaTiles restart is considered necessary
+      ansible.builtin.assert:
+        that: versatiles_restart_necessary | bool
+        fail_msg: "A VersaTiles restart is not considered necessary, even though its configuration changed"
+
+    - name: Install VersaTiles again, without any configuration changes
+      ansible.builtin.include_role:
+        name: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') | basename }}"
+        tasks_from: install
+        public: true
+
+    - name: Assert that a VersaTiles restart is still considered necessary
+      ansible.builtin.assert:
+        that:
+          - versatiles_restart_necessary | bool
+          - versatiles_container_stale | bool
+        fail_msg: >-
+          A VersaTiles restart is no longer considered necessary,
+          even though the running container was created from an older configuration
+
+    - name: Install VersaTiles again, in check mode
+      ansible.builtin.include_role:
+        name: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') | basename }}"
+        tasks_from: install
+        public: true
+        apply:
+          check_mode: true
+
+    - name: Assert that a VersaTiles restart is still considered necessary in check mode
+      ansible.builtin.assert:
+        that:
+          - versatiles_restart_necessary | bool
+          - versatiles_container_stale | bool
+        fail_msg: "A VersaTiles restart is not considered necessary in check mode, even though the running container is stale"
+
+    - name: Assert that the original VersaTiles container is still running
+      ansible.builtin.command:
+        cmd: docker inspect --type=container --format={{ '{{' }}.Id{{ '}}' }} versatiles
+      register: versatiles_container_id
+      changed_when: false
+      failed_when: versatiles_container_id.stdout != versatiles_original_container_id.stdout
+
+    # Emulates the service manager, which restarts services that are considered to need a restart.
+    - name: Restart VersaTiles, because a restart is considered necessary
+      ansible.builtin.systemd_service:
+        name: versatiles.service
+        state: restarted
+        daemon_reload: true
+      when: versatiles_restart_necessary | bool
+
+    - name: Retrieve the new VersaTiles container ID
+      ansible.builtin.command:
+        cmd: docker inspect --type=container --format={{ '{{' }}.Id{{ '}}' }} versatiles
+      register: versatiles_new_container_id
+      changed_when: false
+
+    - name: Assert that VersaTiles was restarted
+      ansible.builtin.assert:
+        that: versatiles_new_container_id.stdout != versatiles_original_container_id.stdout
+        fail_msg: "The VersaTiles container was not recreated"
+
+    - name: Install VersaTiles again, after the restart
+      ansible.builtin.include_role:
+        name: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') | basename }}"
+        tasks_from: install
+        public: true
+
+    - name: Assert that a VersaTiles restart is no longer considered necessary
+      ansible.builtin.assert:
+        that:
+          - not versatiles_container_stale | bool
+          - not versatiles_restart_necessary | bool
+        fail_msg: "A VersaTiles restart is considered necessary, even though the running container is up to date"
+
+- name: Run the default scenario's VersaTiles verification after the restart
+  ansible.builtin.import_playbook: ../default/verify.yml
+  vars:
+    versatiles_verify_timezone: Europe/Sofia
