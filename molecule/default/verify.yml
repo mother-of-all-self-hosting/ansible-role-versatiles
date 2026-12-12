@@ -11,6 +11,7 @@
   gather_facts: false
 
   vars:
+    versatiles_verify_timezone: Asia/Tokyo
     versatiles_verify_units:
       - versatiles.service
 
@@ -199,10 +200,10 @@
 
         - name: Assert the role's environment file reached the VersaTiles process
           ansible.builtin.assert:
-            that: versatiles_container_tz.stdout == versatiles_environment_variables_tz
+            that: versatiles_container_tz.stdout == versatiles_verify_timezone
             fail_msg: >-
               The VersaTiles process has TZ={{ versatiles_container_tz.stdout }},
-              but the role was asked for {{ versatiles_environment_variables_tz }}
+              but the role was asked for {{ versatiles_verify_timezone }}
             success_msg: "The VersaTiles process has TZ={{ versatiles_container_tz.stdout }}"
 
         # templates/labels.j2 is the other direction the role's configuration
